@@ -7,4 +7,4 @@ Script PowerShell giúp tự động kiểm tra phần cứng, tắt Fast Startu
 Mở **PowerShell (Run as Administrator)** và chạy lệnh sau:
 
 ```powershell
-irm "https://raw.githubusercontent.com/anhduytan2000-netizen/install-linux-no-usb/main/code" | iex
+irm "https://github.com/anhduytan2000-netizen/install-linux-no-usb/tree/main" | iex
