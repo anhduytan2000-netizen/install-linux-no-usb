@@ -1,4 +1,4 @@
-# Script chuan bi Dual-Boot Linux khong can USB (Ho tro Grub2Win & phan vung ext4)
+# Script Dual-Boot Linux khong can USB - Dan duong dan ISO de kich hoat boot qua Grub2Win
 # Tac gia: anhduytan2000-netizen
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -11,74 +11,88 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "      CHUAN BI DUAL-BOOT LINUX KHONG CAN USB (SSD)        " -ForegroundColor Green
+Write-Host "    DUAL-BOOT LINUX KHONG CAN USB - KICH HOAT TU ISO      " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Kiem tra o cung SSD
-Write-Host "`n[1/5] Dang kiem tra loai o cung..." -ForegroundColor Yellow
-$disks = Get-PhysicalDisk
 $hasSSD = $false
-foreach ($d in $disks) {
+foreach ($d in (Get-PhysicalDisk)) {
     if ($d.MediaType -eq "SSD") { $hasSSD = $true }
 }
-
 if (-not $hasSSD) {
-    Write-Host "[CANH BAO] Khong phat hien o cung SSD! Cai Linux tren HDD se rat cham." -ForegroundColor Red
-    $confirm = Read-Host "Ban van muon tiep tuc? (Y/N)"
-    if ($confirm -ne "Y" -and $confirm -ne "y") { break }
-} else {
-    Write-Host " -> OK: May dang su dung o cung SSD." -ForegroundColor Green
+    Write-Host "[CANH BAO] May khong dung o cung SSD! Cai dat va chay Linux co the cham." -ForegroundColor Yellow
 }
 
-# 2. Kiem tra dung luong trong o C
-Write-Host "`n[2/5] Dang kiem tra dung luong trong o C..." -ForegroundColor Yellow
-$cDrive = Get-PSDrive -Name C
-$freeGB = [math]::Round($cDrive.Free / 1GB, 2)
-Write-Host " -> Dung luong trong hien tai cua o C: $freeGB GB" -ForegroundColor White
+# 2. Yeu cau nguoi dung dan duong dan file ISO Linux
+Write-Host "`n[1/4] Nhap duong dan file .ISO Linux (VD: D:\ISO\lubuntu-24.04.iso):" -ForegroundColor Yellow
+$isoInput = Read-Host "Dan duong dan ISO vao day"
+$isoPath = $isoInput.Trim('"').Trim("'")
 
-if ($freeGB -lt 35) {
-    Write-Host "[CANH BAO] O C trong duoi 35GB! Ban nen don dep o C truoc khi tach phan vung." -ForegroundColor Red
+if (-not (Test-Path $isoPath) -or ($isoPath -notlike "*.iso")) {
+    Write-Host "[LOI] Duong dan khong hop le hoac khong phai file .ISO!" -ForegroundColor Red
+    break
 }
 
-# 3. Tat Fast Startup (Hibernate) de tranh xung dot o cung giua Windows va Linux
-Write-Host "`n[3/5] Dang tat Fast Startup (Hibernate) de bao ve du lieu..." -ForegroundColor Yellow
+# 3. Tat Fast Startup (Hibernate) de tranh xung dot phan vung
+Write-Host "`n[2/4] Dang tat Fast Startup (Hibernate)..." -ForegroundColor Yellow
 powercfg -h off
-Write-Host " -> Da tat Hibernate & Fast Startup thanh cong." -ForegroundColor Green
+Write-Host " -> Da tat Fast Startup an toan." -ForegroundColor Green
 
-# 4. Tao thu muc chua file ISO Linux
-Write-Host "`n[4/5] Dang tao thu muc chua bo cai Linux..." -ForegroundColor Yellow
-$isoDir = "C:\LinuxISO"
-if (-not (Test-Path $isoDir)) {
-    New-Item -ItemType Directory -Path $isoDir | Out-Null
-}
-Write-Host " -> Da tao thu muc: $isoDir" -ForegroundColor Green
+# 4. Gan (Mount) file ISO de kiem tra nhan Linux (vmlinuz & initrd)
+Write-Host "`n[3/4] Dang gan (Mount) va kiem tra cau truc file ISO Linux..." -ForegroundColor Yellow
+$mount = Mount-DiskImage -ImagePath $isoPath -PassThru
+Start-Sleep -Seconds 2
+$driveLetter = ($mount | Get-Volume).DriveLetter
 
-# 5. Tai bo cai Grub2Win ve Desktop de cai dat menu Dual-Boot
-Write-Host "`n[5/5] Dang tai Grub2Win (trinh quan ly khoi dong Dual-Boot)..." -ForegroundColor Yellow
-$g2wZip = "$env:TEMP\grub2win.zip"
-$g2wExtract = "C:\Grub2Win_Setup"
-$g2wUrl = "https://sourceforge.net"
-
-try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri $g2wUrl -OutFile $g2wZip -UserAgent "Mozilla/5.0"
-    if (Test-Path $g2wExtract) { Remove-Item $g2wExtract -Recurse -Force }
-    Expand-Archive -Path $g2wZip -DestinationPath $g2wExtract -Force
-    Remove-Item $g2wZip -Force
-    Write-Host " -> Da tai va giai nen Grub2Win tai: $g2wExtract" -ForegroundColor Green
-} catch {
-    Write-Host "[LOI] Khong the tu dong tai Grub2Win. Hay tai thu cong tai SourceForge." -ForegroundColor Red
+if (-not $driveLetter) {
+    Write-Host "[LOI] Khong the gan (Mount) file ISO nay!" -ForegroundColor Red
+    break
 }
 
-# Hien thi huong dan cac buoc tiep theo
+$isoDrive = "${driveLetter}:"
+$hasCasper = Test-Path "$isoDrive\casper"
+$hasLive = Test-Path "$isoDrive\live"
+
+if ($hasCasper) {
+    Write-Host " -> Phat hien bo cai nhan Ubuntu/Kubuntu/Lubuntu/Linux Mint (casper)." -ForegroundColor Green
+} elseif ($hasLive) {
+    Write-Host " -> Phat hien bo cai nhan Debian/MX Linux (live)." -ForegroundColor Green
+} else {
+    Write-Host " -> Da gan ISO tai o $isoDrive (Distro khac)." -ForegroundColor Cyan
+}
+
+# Thao o ao ISO sau khi kiem tra xong (vi Grub2Win se boot truc tiep tu file .iso goc)
+Dismount-DiskImage -ImagePath $isoPath | Out-Null
+
+# 5. Kiem tra hoac tai Grub2Win de kich hoat menu boot ISO
+Write-Host "`n[4/4] Dang chuan bi trinh khoi dong Grub2Win..." -ForegroundColor Yellow
+$g2wExe = "C:\grub2\grub2win.exe"
+
+if (Test-Path $g2wExe) {
+    Write-Host " -> Da tim thay Grub2Win tren may! Dang mo de them file ISO..." -ForegroundColor Green
+    Start-Process $g2wExe
+} else {
+    Write-Host " -> Chua cai Grub2Win. Dang tai bo cai Grub2Win ve may..." -ForegroundColor Yellow
+    $g2wZip = "$env:TEMP\grub2win.zip"
+    $g2wExtract = "C:\Grub2Win_Setup"
+    $g2wUrl = "https://sourceforge.net"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $g2wUrl -OutFile $g2wZip -UserAgent "Mozilla/5.0"
+        if (Test-Path $g2wExtract) { Remove-Item $g2wExtract -Recurse -Force }
+        Expand-Archive -Path $g2wZip -DestinationPath $g2wExtract -Force
+        Remove-Item $g2wZip -Force
+        Write-Host " -> Tai xong! Dang mo trinh cai dat Grub2Win..." -ForegroundColor Green
+        Start-Process "$g2wExtract\install\winsource\grub2win.exe"
+    } catch {
+        Write-Host "[LOI] Khong tu tai duoc Grub2Win, vui long tai thu cong." -ForegroundColor Red
+    }
+}
+
 Write-Host "`n==========================================================" -ForegroundColor Cyan
-Write-Host "                 HUONG DAN BUOC TIEP THEO                 " -ForegroundColor Green
+Write-Host "              HUONG DAN KICH HOAT TRONG GRUB2WIN          " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "1. Chep file .ISO Linux (Lubuntu, Kubuntu, Mint...) vao thu muc: C:\LinuxISO"
-Write-Host "2. Tach dung luong trong (khoang 25GB - 30GB) tren o SSD va DE NGUYEN TRANG THAI UNALLOCATED (khong format NTFS)."
-Write-Host "3. Mo thu muc C:\Grub2Win_Setup, chay file setup.exe de cai Grub2Win va them muc boot tu file ISO."
-Write-Host "4. Khoi dong lai may -> Chon Linux trong Grub2Win -> Chon vung Unallocated va dinh dang sang EXT4 (Mount: /) de cai dat."
-Write-Host "`nDang mo thu muc C:\LinuxISO va C:\Grub2Win_Setup cho ban..." -ForegroundColor Yellow
-
-Start-Process "explorer.exe" -ArgumentList $isoDir
-if (Test-Path $g2wExtract) { Start-Process "explorer.exe" -ArgumentList $g2wExtract }
+Write-Host "1. Trong Grub2Win -> Chon 'Manage Boot Menu' -> 'Add A New Entry'."
+Write-Host "2. O muc Type, chon 'isoboot' -> Tro toi file ISO: $isoPath"
+Write-Host "3. Nhan Apply -> OK va khoi dong lai may de vao bo cai Linux."
+Write-Host "4. Khi cai Linux, chon vung trong (Unallocated) va dinh dang sang EXT4 (Mount: /)." -ForegroundColor Yellow
